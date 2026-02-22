@@ -9,7 +9,7 @@ load_dotenv()
 # ─── Google Sheets ────────────────────────────────────────────
 CREDENTIALS_FILE = os.getenv("GOOGLE_SHEETS_CREDENTIALS_FILE", "credentials.json")
 SPREADSHEET_NAME = os.getenv("SPREADSHEET_NAME", "Crypto Price Tracker")
-WORKSHEET_NAME = os.getenv("WORKSHEET_NAME", "Daily Prices")
+WORKSHEET_NAME = os.getenv("WORKSHEET_NAME", "Crypto INR")
 
 # ─── API ──────────────────────────────────────────────────────
 COINGECKO_API_URL = os.getenv("COINGECKO_API_URL", "https://api.coingecko.com/api/v3")
@@ -18,8 +18,6 @@ COINGECKO_API_URL = os.getenv("COINGECKO_API_URL", "https://api.coingecko.com/ap
 TIMEZONE = os.getenv("TIMEZONE", "Asia/Kolkata")
 
 # ─── Coins to Track ─────────────────────────────────────────
-# Comma-separated CoinGecko IDs (find IDs at https://www.coingecko.com/)
-# Examples: bitcoin, ethereum, solana, cardano, ripple, dogecoin, polkadot
 COINS_RAW = os.getenv("COINS", "bitcoin")
 COINS = [c.strip().lower() for c in COINS_RAW.split(",") if c.strip()]
 
@@ -31,17 +29,55 @@ ALERT_RISE_THRESHOLD = float(os.getenv("ALERT_RISE_THRESHOLD", 5))
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
 
-# ─── Currencies to Track ─────────────────────────────────────
-CURRENCIES = ["usd", "inr"]
+# ─── Portfolio Holdings ──────────────────────────────────────
+# Format: SYMBOL:AMOUNT,SYMBOL:AMOUNT (e.g., BTC:0.5,ETH:2,SOL:10)
+HOLDINGS_RAW = os.getenv("HOLDINGS", "")
+HOLDINGS = {}
+if HOLDINGS_RAW:
+    for item in HOLDINGS_RAW.split(","):
+        if ":" in item:
+            symbol, amount = item.strip().split(":", 1)
+            try:
+                HOLDINGS[symbol.strip().upper()] = float(amount.strip())
+            except ValueError:
+                pass
+
+# ─── Price Targets (INR) ────────────────────────────────────
+# Format: SYMBOL:TARGET_INR,SYMBOL:TARGET_INR (e.g., BTC:7000000,ETH:200000)
+PRICE_TARGETS_RAW = os.getenv("PRICE_TARGETS", "")
+PRICE_TARGETS = {}
+if PRICE_TARGETS_RAW:
+    for item in PRICE_TARGETS_RAW.split(","):
+        if ":" in item:
+            symbol, target = item.strip().split(":", 1)
+            try:
+                PRICE_TARGETS[symbol.strip().upper()] = float(target.strip())
+            except ValueError:
+                pass
+
+# ─── Schedule Times ──────────────────────────────────────────
+# Comma-separated HH:MM times in IST (e.g., 09:00,21:00)
+SCHEDULE_TIMES_RAW = os.getenv("SCHEDULE_TIMES", "09:00")
+SCHEDULE_TIMES = []
+for t in SCHEDULE_TIMES_RAW.split(","):
+    t = t.strip()
+    if ":" in t:
+        try:
+            h, m = t.split(":")
+            SCHEDULE_TIMES.append((int(h), int(m)))
+        except ValueError:
+            pass
+if not SCHEDULE_TIMES:
+    SCHEDULE_TIMES = [(9, 0)]
 
 # ─── Sheet Headers ───────────────────────────────────────────
 SHEET_HEADERS = [
     "Date",
     "Time",
-    "Coin",
-    "Symbol",
     "Price (INR)",
     "24h Change (%)",
+    "7d Change (%)",
+    "30d Change (%)",
     "24h High (INR)",
     "24h Low (INR)",
     "Market Cap (INR)",

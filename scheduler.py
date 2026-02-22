@@ -1,10 +1,13 @@
 """
 Scheduler for Coolify deployment.
-Runs continuously and triggers the crypto tracker at 9:00 AM IST daily.
+Runs continuously and triggers the crypto tracker at configured times (IST).
+Supports multiple daily schedule times.
 """
 import time
 import logging
 from datetime import datetime, timezone, timedelta
+
+import config
 
 logging.basicConfig(
     level=logging.INFO,
@@ -13,12 +16,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# IST Timezone
 IST = timezone(timedelta(hours=5, minutes=30))
-
-# Schedule time (9:00 AM IST)
-SCHEDULE_HOUR = 9
-SCHEDULE_MINUTE = 0
 
 
 def get_ist_now():
@@ -35,9 +33,12 @@ def run_once():
 
 
 def main():
+    schedule_str = ", ".join(f"{h:02d}:{m:02d}" for h, m in config.SCHEDULE_TIMES)
+
     logger.info("=" * 50)
     logger.info("Crypto Price Tracker - Scheduler Started")
-    logger.info(f"Schedule: Daily at {SCHEDULE_HOUR:02d}:{SCHEDULE_MINUTE:02d} IST")
+    logger.info(f"Schedule: Daily at {schedule_str} IST")
+    logger.info(f"Coins: {', '.join(config.COINS)}")
     logger.info(f"Current IST time: {get_ist_now().strftime('%Y-%m-%d %I:%M %p')}")
     logger.info("=" * 50)
 
@@ -45,23 +46,33 @@ def main():
     logger.info("Running initial fetch on startup...")
     run_once()
 
-    last_run_date = get_ist_now().date()
+    # Track which (date, hour, minute) combos we've already run
+    last_runs = set()
+    last_runs.add((
+        get_ist_now().date(),
+        get_ist_now().hour,
+        get_ist_now().minute
+    ))
 
     while True:
         now = get_ist_now()
-        current_date = now.date()
+        current_key = (now.date(), now.hour, now.minute)
 
-        # Check if it's 9:00 AM and we haven't run today
-        if (
-            now.hour == SCHEDULE_HOUR
-            and now.minute == SCHEDULE_MINUTE
-            and current_date != last_run_date
-        ):
-            logger.info(f"Scheduled run triggered at {now.strftime('%I:%M %p IST')}")
-            run_once()
-            last_run_date = current_date
+        # Check if current time matches any schedule time
+        for sched_hour, sched_minute in config.SCHEDULE_TIMES:
+            if (
+                now.hour == sched_hour
+                and now.minute == sched_minute
+                and current_key not in last_runs
+            ):
+                logger.info(f"Scheduled run at {now.strftime('%I:%M %p IST')}")
+                run_once()
+                last_runs.add(current_key)
 
-        # Sleep for 30 seconds to reduce CPU usage
+                # Clean old entries (keep only today's)
+                last_runs = {k for k in last_runs if k[0] == now.date()}
+
+        # Sleep for 30 seconds
         time.sleep(30)
 
 
