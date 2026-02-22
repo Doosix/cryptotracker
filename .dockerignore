@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+*.pyo
+.env
+credentials.json
+btc_tracker.log
+diagnose_sheets.py
+setup_scheduler.bat
+.env.example
+README.md
+.git/
+.gitignore

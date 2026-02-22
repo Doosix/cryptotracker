@@ -1,0 +1,7 @@
+# Crypto Price Tracker
+credentials.json
+.env
+__pycache__/
+*.pyc
+btc_tracker.log
+diagnose_sheets.py
