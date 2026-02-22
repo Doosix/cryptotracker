@@ -25,6 +25,10 @@ COINS = [c.strip().lower() for c in COINS_RAW.split(",") if c.strip()]
 ALERT_DROP_THRESHOLD = float(os.getenv("ALERT_DROP_THRESHOLD", -5))
 ALERT_RISE_THRESHOLD = float(os.getenv("ALERT_RISE_THRESHOLD", 5))
 
+# ─── APIs ──────────────────────────────────────
+COINGECKO_API_URL = "https://api.coingecko.com/api/v3"
+COINMARKETCAP_API_KEY = os.getenv("COINMARKETCAP_API_KEY", "")
+
 # ─── Telegram Bot ────────────────────────────────────────────
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")

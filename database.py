@@ -93,6 +93,25 @@ class DBManager:
             console.print(f"  [red]x[/red] Failed to save to local DB: {e}")
             return False
 
+    def get_sparkline(self, symbol: str, hours=168) -> list:
+        """Get chronological list of historical prices for a coin to build a chart."""
+        if not self.conn:
+            return []
+            
+        try:
+            cursor = self.conn.cursor()
+            cursor.execute("""
+                SELECT price_inr FROM prices 
+                WHERE symbol = ? 
+                AND timestamp >= datetime('now', ?)
+                ORDER BY timestamp ASC
+            """, (symbol.upper(), f"-{hours} hours"))
+            
+            rows = cursor.fetchall()
+            return [row[0] for row in rows]
+        except sqlite3.Error:
+            return []
+
     def close(self):
         """Close the database connection."""
         if self.conn:
