@@ -11,7 +11,7 @@ import config
 
 console = Console()
 
-DB_FILE = "crypto_tracker.db"
+DB_FILE = os.getenv("DB_FILE", "crypto_tracker.db")
 
 
 class DBManager:
@@ -23,6 +23,11 @@ class DBManager:
     def _init_db(self):
         """Initialize the database schema if it doesn't exist."""
         try:
+            # Ensure the directory exists before trying to connect
+            db_dir = os.path.dirname(self.db_file)
+            if db_dir:
+                os.makedirs(db_dir, exist_ok=True)
+                
             self.conn = sqlite3.connect(self.db_file, check_same_thread=False)
             cursor = self.conn.cursor()
 
