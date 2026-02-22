@@ -278,8 +278,12 @@ def test_mode():
     fng = fetch_fear_greed_index()
 
     if coins_data:
-        display_multi_coin_summary(coins_data, sheets_saved=False, db_saved=False, fng=fng)
-        console.print("[green]API is working! Set up Google Sheets to start tracking.[/green]\n")
+        db = DBManager()
+        db_saved = db.save_prices(coins_data, get_ist_now())
+        db.close()
+        
+        display_multi_coin_summary(coins_data, sheets_saved=False, db_saved=db_saved, fng=fng)
+        console.print("[green]API is working and saved to local DB! Set up Google Sheets to start tracking.[/green]\n")
     else:
         console.print("[red]API test failed. Check your internet.[/red]\n")
 

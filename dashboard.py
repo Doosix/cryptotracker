@@ -25,23 +25,37 @@ _cache_lock = threading.Lock()
 
 
 def update_cache():
-    """Background thread to update prices every 5 minutes."""
+    """Background thread to update prices every 5 minutes from the local DB."""
     while True:
         try:
-            from price_fetcher import fetch_prices, fetch_fear_greed_index
-            coins = fetch_prices()
+            from database import DBManager
+            from price_fetcher import fetch_fear_greed_index
+            
+            db = DBManager()
+            coins = db.get_latest_prices()
+            db.close()
+            
+            # Still fetch fear/greed because it's a completely free open API
             fng = fetch_fear_greed_index()
 
             with _cache_lock:
                 if coins:
                     _cache["coins"] = coins
+                    # Use timestamp from latest DB entry if available
+                    if coins[0].get("timestamp"):
+                        # Format SQLite timestamp nicely
+                        dt = datetime.strptime(coins[0]["timestamp"], "%Y-%m-%d %H:%M:%S")
+                        _cache["last_updated"] = dt.strftime("%I:%M %p")
+                    else:
+                        _cache["last_updated"] = datetime.now(IST).strftime("%I:%M %p IST")
+                
                 if fng:
                     _cache["fng"] = fng
-                _cache["last_updated"] = datetime.now(IST).strftime("%I:%M %p IST")
+                    
         except Exception as e:
             print(f"Cache update error: {e}")
 
-        time.sleep(300)  # Update every 5 minutes
+        time.sleep(300)  # Check DB for updates every 5 minutes
 
 
 DASHBOARD_HTML = """

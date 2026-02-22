@@ -112,6 +112,63 @@ class DBManager:
         except sqlite3.Error:
             return []
 
+    def get_latest_prices(self) -> list[dict]:
+        """Get the most recent price data for all coins from the local database."""
+        if not self.conn:
+            return []
+        try:
+            cursor = self.conn.cursor()
+            # Select the latest entry for each symbol using GROUP BY or subquery
+            cursor.execute("""
+                SELECT p.coin_id, p.symbol, p.name, p.price_inr, 
+                       p.volume_inr, p.market_cap_inr, 
+                       p.change_24h, p.change_7d, p.change_30d, p.timestamp
+                FROM prices p
+                INNER JOIN (
+                    SELECT symbol, MAX(timestamp) as max_ts
+                    FROM prices
+                    GROUP BY symbol
+                ) latest ON p.symbol = latest.symbol AND p.timestamp = latest.max_ts
+            """)
+            
+            rows = cursor.fetchall()
+            results = []
+            for row in rows:
+                sym = row[1]
+                # Default minimal image format (can be improved)
+                image_url = f"https://s2.coinmarketcap.com/static/img/coins/64x64/{row[0]}.png" if row[0].isdigit() else ""
+                if not image_url:
+                    # Best effort fallback based on standard coinmarketcap ids if possible, but keep empty for now.
+                    pass
+
+                price_data = {
+                    "id": row[0],
+                    "symbol": sym,
+                    "name": row[2],
+                    "image": f"https://s2.coinmarketcap.com/static/img/coins/64x64/1.png" if sym == 'BTC' else "", # Simplistic fallback
+                    "price_inr": row[3],
+                    "volume_inr": row[4],
+                    "market_cap_inr": row[5],
+                    "change_24h": row[6],
+                    "change_7d": row[7],
+                    "change_30d": row[8],
+                    "high_24h_inr": row[3], # Not available in basic DB, fallback to current
+                    "low_24h_inr": row[3],
+                    "sparkline": self.get_sparkline(sym, hours=168),
+                    "timestamp": row[9] # Pass the DB timestamp
+                }
+                
+                # Manual map block to restore images if they are known (CMC ids)
+                id_map = {"BTC": "1", "ETH": "1027", "USDT": "825", "SOL": "5426", "TRX": "1958", "DOGE": "74", "SHIB": "5994", "PEPE": "24478", "PI": "3077"}
+                if sym in id_map:
+                    price_data["image"] = f"https://s2.coinmarketcap.com/static/img/coins/64x64/{id_map[sym]}.png"
+                
+                results.append(price_data)
+            return results
+        except sqlite3.Error as e:
+            console.print(f"  [red]x[/red] Database get error: {e}")
+            return []
+
     def close(self):
         """Close the database connection."""
         if self.conn:
