@@ -1,0 +1,99 @@
+"""
+SQLite Database manager for local price storage.
+Stores a complete history of coin prices.
+"""
+import sqlite3
+import os
+from datetime import datetime
+from rich.console import Console
+
+import config
+
+console = Console()
+
+DB_FILE = "crypto_tracker.db"
+
+
+class DBManager:
+    def __init__(self, db_file=DB_FILE):
+        self.db_file = db_file
+        self.conn = None
+        self._init_db()
+
+    def _init_db(self):
+        """Initialize the database schema if it doesn't exist."""
+        try:
+            self.conn = sqlite3.connect(self.db_file, check_same_thread=False)
+            cursor = self.conn.cursor()
+
+            # Create the main prices table
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS prices (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    coin_id TEXT NOT NULL,
+                    symbol TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    price_inr REAL NOT NULL,
+                    volume_inr REAL,
+                    market_cap_inr REAL,
+                    change_24h REAL,
+                    change_7d REAL,
+                    change_30d REAL
+                )
+            """)
+
+            # Create an index on timestamp for faster charting queries later
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_timestamp ON prices (timestamp)")
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_symbol ON prices (symbol)")
+
+            self.conn.commit()
+        except sqlite3.Error as e:
+            console.print(f"  [red]x[/red] Database init error: {e}")
+
+    def save_prices(self, coins_data: list, timestamp: datetime):
+        """Save a batch of coin prices to the database."""
+        if not self.conn or not coins_data:
+            return False
+
+        try:
+            cursor = self.conn.cursor()
+            
+            # Use ISO format string for standard SQL datetime
+            ts_str = timestamp.strftime("%Y-%m-%d %H:%M:%S")
+
+            rows = []
+            for coin in coins_data:
+                rows.append((
+                    ts_str,
+                    coin["id"],
+                    coin["symbol"],
+                    coin["name"],
+                    coin["price_inr"],
+                    coin.get("volume_inr", 0),
+                    coin.get("market_cap_inr", 0),
+                    coin.get("change_24h", 0),
+                    coin.get("change_7d", 0),
+                    coin.get("change_30d", 0),
+                ))
+
+            cursor.executemany("""
+                INSERT INTO prices (
+                    timestamp, coin_id, symbol, name, price_inr, 
+                    volume_inr, market_cap_inr, change_24h, change_7d, change_30d
+                ) 
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, rows)
+
+            self.conn.commit()
+            console.print(f"  [green]>[/green] Saved {len(rows)} coin(s) to local SQLite DB")
+            return True
+
+        except sqlite3.Error as e:
+            console.print(f"  [red]x[/red] Failed to save to local DB: {e}")
+            return False
+
+    def close(self):
+        """Close the database connection."""
+        if self.conn:
+            self.conn.close()

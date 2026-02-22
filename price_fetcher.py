@@ -40,13 +40,13 @@ def fetch_prices() -> list[dict] | None:
         "order": "market_cap_desc",
         "per_page": 100,
         "page": 1,
-        "sparkline": "false",
+        "sparkline": "true",
         "price_change_percentage": "24h,7d,30d",
     }
 
     try:
         coins_str = ", ".join(c.upper() for c in config.COINS)
-        console.print(f"  [cyan]~[/cyan] Fetching prices for: [bold]{coins_str}[/bold]")
+        console.print(f"  [cyan]~[/cyan] Fetching prices with sparklines for: [bold]{coins_str}[/bold]")
 
         data = _api_get(url, params)
 
@@ -64,6 +64,7 @@ def fetch_prices() -> list[dict] | None:
                 "id": coin_id,
                 "symbol": symbol,
                 "name": name,
+                "image": coin.get("image", ""),
                 "price_inr": coin.get("current_price", 0) or 0,
                 "change_24h": round(coin.get("price_change_percentage_24h", 0) or 0, 2),
                 "change_7d": round(coin.get("price_change_percentage_7d_in_currency", 0) or 0, 2),
@@ -72,6 +73,7 @@ def fetch_prices() -> list[dict] | None:
                 "low_24h_inr": coin.get("low_24h", 0) or 0,
                 "market_cap_inr": coin.get("market_cap", 0) or 0,
                 "volume_inr": coin.get("total_volume", 0) or 0,
+                "sparkline": coin.get("sparkline_in_7d", {}).get("price", []),
             }
 
             change = price_data["change_24h"]

@@ -42,6 +42,19 @@ if HOLDINGS_RAW:
             except ValueError:
                 pass
 
+# ─── Buy Prices (INR) ────────────────────────────────────────
+# Format: SYMBOL:PRICE,SYMBOL:PRICE (e.g., BTC:5000000,ETH:150000)
+BUY_PRICES_RAW = os.getenv("BUY_PRICES", "")
+BUY_PRICES = {}
+if BUY_PRICES_RAW:
+    for item in BUY_PRICES_RAW.split(","):
+        if ":" in item:
+            symbol, price = item.strip().split(":", 1)
+            try:
+                BUY_PRICES[symbol.strip().upper()] = float(price.strip())
+            except ValueError:
+                pass
+
 # ─── Price Targets (INR) ────────────────────────────────────
 # Format: SYMBOL:TARGET_INR,SYMBOL:TARGET_INR (e.g., BTC:7000000,ETH:200000)
 PRICE_TARGETS_RAW = os.getenv("PRICE_TARGETS", "")

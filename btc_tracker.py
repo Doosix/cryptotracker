@@ -23,6 +23,7 @@ from utils import format_inr, format_inr_short
 from price_fetcher import fetch_prices, fetch_fear_greed_index
 from sheets_manager import SheetsManager
 from telegram_alert import TelegramAlert
+from database import DBManager
 
 # --- Setup ----
 console = Console()
@@ -60,8 +61,8 @@ def display_banner():
     console.print()
 
 
-def display_multi_coin_summary(coins_data: list, saved: bool, telegram_results: dict = None,
-                                fng: dict = None):
+def display_multi_coin_summary(coins_data: list, sheets_saved: bool, db_saved: bool = False,
+                               telegram_results: dict = None, fng: dict = None):
     """Display a summary table for all coins with INR formatting."""
     table = Table(
         title="Crypto Market Summary (INR)",
@@ -135,8 +136,13 @@ def display_multi_coin_summary(coins_data: list, saved: bool, telegram_results: 
     status_table.add_column("Status", style="bold")
 
     status_table.add_row(
+        "Local Database",
+        "[green]Saved[/green]" if db_saved else "[red]Failed/Disabled[/red]",
+    )
+
+    status_table.add_row(
         "Google Sheets",
-        "[green]Saved[/green]" if saved else "[red]Failed[/red]",
+        "[green]Saved[/green]" if sheets_saved else "[red]Failed[/red]",
     )
 
     if telegram_results:
@@ -191,15 +197,21 @@ def run_tracker():
     if fng:
         console.print(f"  [green]>[/green] Fear & Greed: {fng['value']}/100 ({fng['classification']})")
 
-    # -- Step 2: Setup Google Sheets --
-    console.print(f"\n[bold]Step 2:[/bold] Connecting to Google Sheets...")
+    # -- Step 2: Save to Local DB --
+    console.print(f"\n[bold]Step 2:[/bold] Saving to Local Database...")
+    db = DBManager()
+    db_saved = db.save_prices(coins_data, now)
+    db.close()
+
+    # -- Step 3: Setup Google Sheets --
+    console.print(f"\n[bold]Step 3:[/bold] Connecting to Google Sheets...")
     sheets = SheetsManager()
     if not sheets.setup(coins_data=coins_data):
         logger.error("Google Sheets setup failed")
         console.print("\n[red]Failed to connect to Google Sheets. Check your credentials.[/red]")
         sys.exit(1)
 
-    # -- Step 3: Save to Sheets --
+    # -- Step 4: Save to Sheets --
     coins_rows = []
     for coin in coins_data:
         row = [
@@ -216,11 +228,11 @@ def run_tracker():
         ]
         coins_rows.append({"symbol": coin["symbol"], "row": row})
 
-    console.print(f"\n[bold]Step 3:[/bold] Saving to Google Sheets (separate tabs)...")
-    saved = sheets.save_all_coins(coins_rows)
+    console.print(f"\n[bold]Step 4:[/bold] Saving to Google Sheets (separate tabs)...")
+    sheets_saved = sheets.save_all_coins(coins_rows)
 
-    # -- Step 4: Telegram Alerts --
-    console.print(f"\n[bold]Step 4:[/bold] Sending Telegram alerts...")
+    # -- Step 5: Telegram Alerts --
+    console.print(f"\n[bold]Step 5:[/bold] Sending Telegram alerts...")
     telegram = TelegramAlert()
     telegram_results = telegram.check_and_send_alerts(
         coins_data,
@@ -230,8 +242,8 @@ def run_tracker():
         is_sunday=is_sunday,
     )
 
-    # -- Step 5: Display Summary --
-    display_multi_coin_summary(coins_data, saved, telegram_results, fng)
+    # -- Step 6: Display Summary --
+    display_multi_coin_summary(coins_data, sheets_saved, db_saved, telegram_results, fng)
 
     # -- Logging --
     coin_updates = telegram_results.get("coin_updates", [])
@@ -249,12 +261,12 @@ def run_tracker():
     if fng:
         logger.info(f"Fear & Greed: {fng['value']}/100 ({fng['classification']})")
 
-    logger.info(f"Saved: {'OK' if saved else 'FAIL'} | {tg_ok} | Coins: {len(coins_data)}")
+    logger.info(f"Saved to DB: {'OK' if db_saved else 'FAIL'} | Sheets: {'OK' if sheets_saved else 'FAIL'} | {tg_ok} | Coins: {len(coins_data)}")
 
-    if saved:
-        console.print("[green]Done! Prices tracked, saved, and alerts sent.[/green]\n")
+    if sheets_saved and db_saved:
+        console.print("[green]Done! Prices tracked, saved globally, and alerts sent.[/green]\n")
     else:
-        console.print("[yellow]Prices fetched but failed to save to sheets.[/yellow]\n")
+        console.print("[yellow]Finished with some warnings. Check logs for details.[/yellow]\n")
 
 
 def test_mode():
@@ -266,7 +278,7 @@ def test_mode():
     fng = fetch_fear_greed_index()
 
     if coins_data:
-        display_multi_coin_summary(coins_data, saved=False, fng=fng)
+        display_multi_coin_summary(coins_data, sheets_saved=False, db_saved=False, fng=fng)
         console.print("[green]API is working! Set up Google Sheets to start tracking.[/green]\n")
     else:
         console.print("[red]API test failed. Check your internet.[/red]\n")

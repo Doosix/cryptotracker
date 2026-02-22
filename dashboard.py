@@ -53,6 +53,7 @@ DASHBOARD_HTML = """
     <meta http-equiv="refresh" content="300">
     <title>Crypto Tracker Dashboard</title>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
@@ -94,7 +95,7 @@ DASHBOARD_HTML = """
         .grid {
             display: grid;
             grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-            gap: 16px;
+            gap: 20px;
             max-width: 1200px;
             margin: 0 auto;
         }
@@ -104,6 +105,8 @@ DASHBOARD_HTML = """
             border-radius: 16px;
             padding: 24px;
             transition: transform 0.2s, box-shadow 0.2s;
+            position: relative;
+            overflow: hidden;
         }
         .coin-card:hover {
             transform: translateY(-4px);
@@ -111,9 +114,14 @@ DASHBOARD_HTML = """
         }
         .coin-header {
             display: flex;
-            justify-content: space-between;
             align-items: center;
             margin-bottom: 16px;
+        }
+        .coin-logo {
+            width: 32px;
+            height: 32px;
+            margin-right: 12px;
+            border-radius: 50%;
         }
         .coin-name {
             font-size: 18px;
@@ -126,14 +134,20 @@ DASHBOARD_HTML = """
             background: rgba(240, 185, 11, 0.1);
             padding: 4px 10px;
             border-radius: 8px;
+            margin-left: auto;
         }
         .price {
             font-size: 28px;
             font-weight: 700;
             color: #fff;
-            margin-bottom: 16px;
+            margin-bottom: 6px;
         }
         .price .rupee { color: #f0b90b; }
+        .chart-container {
+            height: 60px;
+            margin: 16px 0;
+            width: 100%;
+        }
         .changes {
             display: grid;
             grid-template-columns: 1fr 1fr 1fr;
@@ -168,31 +182,61 @@ DASHBOARD_HTML = """
         }
         .detail-item .label { color: #888; font-size: 11px; }
         .detail-item .val { font-weight: 500; }
+        
         .holdings-badge {
-            margin-top: 12px;
-            padding: 10px;
-            background: rgba(240, 185, 11, 0.08);
+            margin-top: 16px;
+            padding: 12px;
+            background: rgba(240, 185, 11, 0.05);
             border: 1px solid rgba(240, 185, 11, 0.2);
-            border-radius: 10px;
+            border-radius: 12px;
             font-size: 13px;
         }
-        .holdings-badge .total { font-weight: 700; color: #f0b90b; font-size: 16px; }
+        .holdings-header {
+            display: flex;
+            justify-content: space-between;
+            color: #aaa;
+            margin-bottom: 4px;
+            font-size: 12px;
+        }
+        .holdings-value {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .holdings-total { font-weight: 700; color: #fff; font-size: 16px; }
+        .pnl-badge {
+            font-weight: 600;
+            font-size: 13px;
+            padding: 2px 6px;
+            border-radius: 4px;
+        }
+        .pnl-positive { background: rgba(0,200,83,0.1); color: #00c853; }
+        .pnl-negative { background: rgba(255,23,68,0.1); color: #ff1744; }
+
         .portfolio-bar {
             text-align: center;
             margin: 30px auto;
-            max-width: 400px;
-            padding: 20px;
+            max-width: 500px;
+            padding: 24px;
             background: linear-gradient(135deg, #1a2a0e, #0e2a1a);
             border: 1px solid #2a4a2a;
-            border-radius: 16px;
+            border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(0,200,83,0.05);
         }
-        .portfolio-bar .label { color: #aaa; font-size: 14px; }
+        .portfolio-bar .label { color: #aaa; font-size: 14px; text-transform: uppercase; letter-spacing: 1px;}
         .portfolio-bar .value {
-            font-size: 32px;
+            font-size: 38px;
             font-weight: 700;
-            color: #00c853;
-            margin-top: 4px;
+            color: #fff;
+            margin: 8px 0;
         }
+        .portfolio-bar .pnl {
+            font-size: 16px;
+            font-weight: 600;
+        }
+        .portfolio-bar .pnl.positive { color: #00c853; }
+        .portfolio-bar .pnl.negative { color: #ff1744; }
+        
         .footer {
             text-align: center;
             padding: 30px 0;
@@ -220,6 +264,11 @@ DASHBOARD_HTML = """
     <div class="portfolio-bar">
         <div class="label">Total Portfolio Value</div>
         <div class="value">&#8377;{{ total_portfolio_fmt }}</div>
+        {% if total_invested > 0 %}
+            <div class="pnl {{ 'positive' if total_pnl >= 0 else 'negative' }}">
+                Profit/Loss: {{ '%+.2f' % total_pnl_pct }}% (&#8377;{{ total_pnl_fmt }})
+            </div>
+        {% endif %}
     </div>
     {% endif %}
 
@@ -227,12 +276,20 @@ DASHBOARD_HTML = """
         {% for coin in coins %}
         <div class="coin-card">
             <div class="coin-header">
+                {% if coin.image %}
+                <img src="{{ coin.image }}" alt="{{ coin.name }}" class="coin-logo">
+                {% endif %}
                 <span class="coin-name">{{ coin.name }}</span>
                 <span class="coin-symbol">{{ coin.symbol }}</span>
             </div>
             <div class="price">
                 <span class="rupee">&#8377;</span>{{ coin.price_fmt }}
             </div>
+            
+            <div class="chart-container">
+                <canvas id="chart-{{ coin.symbol }}"></canvas>
+            </div>
+
             <div class="changes">
                 <div class="change-item">
                     <div class="period">24h</div>
@@ -273,7 +330,22 @@ DASHBOARD_HTML = """
             </div>
             {% if coin.holdings_qty > 0 %}
             <div class="holdings-badge">
-                {{ coin.holdings_qty }} {{ coin.symbol }} = <span class="total">&#8377;{{ coin.holdings_fmt }}</span>
+                <div class="holdings-header">
+                    <span>Your Holdings ({{ coin.holdings_qty }} {{ coin.symbol }})</span>
+                    {% if coin.pnl_pct %}
+                    <span class="pnl-badge {{ 'pnl-positive' if coin.pnl_val >= 0 else 'pnl-negative' }}">
+                        {{ '%+.1f' % coin.pnl_pct }}%
+                    </span>
+                    {% endif %}
+                </div>
+                <div class="holdings-value">
+                    <span class="holdings-total">&#8377;{{ coin.holdings_fmt }}</span>
+                    {% if coin.pnl_val %}
+                    <span class="{{ 'positive' if coin.pnl_val >= 0 else 'negative' }}" style="font-size:13px; font-weight:600;">
+                        {{ '+' if coin.pnl_val >= 0 else '' }}&#8377;{{ coin.pnl_val_fmt }}
+                    </span>
+                    {% endif %}
+                </div>
             </div>
             {% endif %}
         </div>
@@ -283,6 +355,51 @@ DASHBOARD_HTML = """
     <div class="footer">
         Crypto Price Tracker | Data from CoinGecko | Prices in INR
     </div>
+
+    <script>
+        // Render Charts
+        const chartData = {{ chart_data | safe }};
+        
+        // Disable default styling for charts to keep them clean
+        Chart.defaults.color = '#888';
+        Chart.defaults.font.family = 'Inter';
+        
+        for (const symbol in chartData) {
+            const data = chartData[symbol].prices;
+            const isPositive = chartData[symbol].change >= 0;
+            const lineColor = isPositive ? '#00c853' : '#ff1744';
+            const bgColor = isPositive ? 'rgba(0, 200, 83, 0.1)' : 'rgba(255, 23, 68, 0.1)';
+
+            if (document.getElementById(`chart-${symbol}`)) {
+                new Chart(document.getElementById(`chart-${symbol}`), {
+                    type: 'line',
+                    data: {
+                        labels: data.map((_, i) => i), // dummy labels
+                        datasets: [{
+                            data: data,
+                            borderColor: lineColor,
+                            backgroundColor: bgColor,
+                            borderWidth: 2,
+                            pointRadius: 0,
+                            pointHoverRadius: 4,
+                            fill: true,
+                            tension: 0.4
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: { legend: { display: false }, tooltip: { enabled: false } },
+                        scales: {
+                            x: { display: false },
+                            y: { display: false }
+                        },
+                        interaction: { intersect: false, mode: 'index' }
+                    }
+                });
+            }
+        }
+    </script>
 </body>
 </html>
 """
@@ -295,18 +412,33 @@ def dashboard():
         fng = _cache["fng"]
         last_updated = _cache["last_updated"]
 
-    # Format coins for template
     coins = []
+    chart_data = {}
+    
     total_portfolio = 0
+    total_invested = 0
 
     for c in coins_data:
-        qty = config.HOLDINGS.get(c["symbol"], 0)
-        value = qty * c["price_inr"] if qty else 0
-        total_portfolio += value
+        sym = c["symbol"]
+        qty = config.HOLDINGS.get(sym, 0)
+        curr_value = qty * c["price_inr"] if qty else 0
+        total_portfolio += curr_value
+        
+        # P&L Calculation per coin
+        buy_price = config.BUY_PRICES.get(sym, 0)
+        pnl_val = 0
+        pnl_pct = 0
+        
+        if qty > 0 and buy_price > 0:
+            invested = qty * buy_price
+            total_invested += invested
+            pnl_val = curr_value - invested
+            pnl_pct = (pnl_val / invested) * 100 if invested > 0 else 0
 
         coins.append({
             "name": c["name"],
-            "symbol": c["symbol"],
+            "symbol": sym,
+            "image": c.get("image", ""),
             "price_fmt": format_inr(c["price_inr"]),
             "change_24h": c["change_24h"],
             "change_7d": c.get("change_7d", 0),
@@ -316,8 +448,22 @@ def dashboard():
             "mcap_fmt": format_inr_short(c.get("market_cap_inr", 0)),
             "vol_fmt": format_inr_short(c.get("volume_inr", 0)),
             "holdings_qty": qty,
-            "holdings_fmt": format_inr(value),
+            "holdings_fmt": format_inr(curr_value),
+            "pnl_val": pnl_val,
+            "pnl_val_fmt": format_inr(abs(pnl_val)),
+            "pnl_pct": pnl_pct
         })
+        
+        # Prepare chart data for JS
+        if c.get("sparkline"):
+            chart_data[sym] = {
+                "prices": c["sparkline"],
+                "change": c.get("change_7d", c["change_24h"])
+            }
+
+    # Total P&L
+    total_pnl = total_portfolio - total_invested
+    total_pnl_pct = (total_pnl / total_invested) * 100 if total_invested > 0 else 0
 
     return render_template_string(
         DASHBOARD_HTML,
@@ -326,6 +472,11 @@ def dashboard():
         last_updated=last_updated,
         total_portfolio=total_portfolio,
         total_portfolio_fmt=format_inr(total_portfolio),
+        total_invested=total_invested,
+        total_pnl=total_pnl,
+        total_pnl_fmt=format_inr(abs(total_pnl)),
+        total_pnl_pct=total_pnl_pct,
+        chart_data=json.dumps(chart_data)
     )
 
 
@@ -336,11 +487,8 @@ def health():
 
 def start_dashboard(port=8080):
     """Start the dashboard with background price updates."""
-    # Start cache updater in background
     updater = threading.Thread(target=update_cache, daemon=True)
     updater.start()
-
-    # Start Flask
     app.run(host="0.0.0.0", port=port, debug=False)
 
 

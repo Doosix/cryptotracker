@@ -22,18 +22,27 @@ class TelegramAlert:
         self.chat_id = config.TELEGRAM_CHAT_ID
         self.enabled = bool(self.token and self.chat_id)
 
-    def _send_message(self, text: str, parse_mode: str = "HTML") -> bool:
-        """Send a message via Telegram Bot API."""
+    def _send_message(self, text: str, parse_mode: str = "HTML", photo_url: str = None) -> bool:
+        """Send a message or photo via Telegram Bot API."""
         if not self.enabled:
             return False
 
-        url = f"{TELEGRAM_API.format(token=self.token)}/sendMessage"
-        payload = {
-            "chat_id": self.chat_id,
-            "text": text,
-            "parse_mode": parse_mode,
-            "disable_web_page_preview": True,
-        }
+        if photo_url:
+            url = f"{TELEGRAM_API.format(token=self.token)}/sendPhoto"
+            payload = {
+                "chat_id": self.chat_id,
+                "photo": photo_url,
+                "caption": text,
+                "parse_mode": parse_mode,
+            }
+        else:
+            url = f"{TELEGRAM_API.format(token=self.token)}/sendMessage"
+            payload = {
+                "chat_id": self.chat_id,
+                "text": text,
+                "parse_mode": parse_mode,
+                "disable_web_page_preview": True,
+            }
 
         try:
             response = requests.post(url, json=payload, timeout=15)
@@ -43,6 +52,46 @@ class TelegramAlert:
         except Exception as e:
             console.print(f"  [red]x[/red] Telegram error: {e}")
             return False
+
+    def _generate_chart_url(self, coin: dict) -> str:
+        """Generate a QuickChart URL for the coin's sparkline."""
+        sparkline = coin.get("sparkline", [])
+        if not sparkline:
+            return None
+            
+        is_positive = coin.get("change_7d", coin["change_24h"]) >= 0
+        color = "rgb(0,200,83)" if is_positive else "rgb(255,23,68)"
+        bg_color = "rgba(0,200,83,0.1)" if is_positive else "rgba(255,23,68,0.1)"
+        
+        # Build minimal Chart.js config for QuickChart
+        chart_config = {
+            "type": "line",
+            "data": {
+                "labels": [""] * len(sparkline),
+                "datasets": [{
+                    "data": sparkline,
+                    "borderColor": color,
+                    "backgroundColor": bg_color,
+                    "borderWidth": 3,
+                    "fill": True,
+                    "pointRadius": 0,
+                }]
+            },
+            "options": {
+                "legend": {"display": False},
+                "scales": {
+                    "xAxes": [{"display": False}],
+                    "yAxes": [{"display": False}]
+                },
+                "layout": {"padding": 10},
+            }
+        }
+        
+        import json
+        import urllib.parse
+        config_str = json.dumps(chart_config)
+        encoded_config = urllib.parse.quote(config_str)
+        return f"https://quickchart.io/chart?w=600&h=200&c={encoded_config}&bkg=rgb(10,10,26)"
 
     def _change_arrow(self, change):
         """Get trend arrow for a change value."""
@@ -94,6 +143,16 @@ class TelegramAlert:
             lines.append("")
             lines.append(f"\U0001f4bc <b>Your Holdings:</b>")
             lines.append(f"   {holdings_qty} {coin['symbol']} = <code>\u20b9{format_inr(holdings_value)}</code>")
+            
+            # P&L calculation
+            buy_price = config.BUY_PRICES.get(coin["symbol"], 0)
+            if buy_price > 0:
+                invested = holdings_qty * buy_price
+                pnl = holdings_value - invested
+                pnl_pct = (pnl / invested) * 100
+                pnl_emoji = "🟢" if pnl >= 0 else "🔴"
+                sign = "+" if pnl >= 0 else ""
+                lines.append(f"   {pnl_emoji} Profit/Loss: <b>{sign}\u20b9{format_inr(abs(pnl))} ({sign}{pnl_pct:.2f}%)</b>")
 
         # Add Fear & Greed Index (only for first coin)
         if fng:
@@ -115,7 +174,8 @@ class TelegramAlert:
         lines.append("\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500")
         lines.append("\u2705 Saved to Google Sheets")
 
-        return self._send_message("\n".join(lines))
+        photo_url = self._generate_chart_url(coin)
+        return self._send_message("\n".join(lines), photo_url=photo_url)
 
     def send_portfolio_summary(self, coins_data: list, date_str: str, time_str: str) -> bool:
         """Send a portfolio value summary if user has holdings configured."""
@@ -130,11 +190,18 @@ class TelegramAlert:
         ]
 
         total_value = 0
+        total_invest = 0
+        
         for coin in coins_data:
             qty = config.HOLDINGS.get(coin["symbol"], 0)
             if qty > 0:
                 value = qty * coin["price_inr"]
                 total_value += value
+                
+                buy_price = config.BUY_PRICES.get(coin["symbol"], 0)
+                if buy_price > 0:
+                    total_invest += qty * buy_price
+                    
                 change = coin["change_24h"]
                 lines.append(
                     f"{self._change_emoji(change)} <b>{coin['symbol']}:</b> "
@@ -146,6 +213,13 @@ class TelegramAlert:
             lines.append("")
             lines.append(f"\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500")
             lines.append(f"\U0001f4b0 <b>Total Value:</b>  <code>\u20b9{format_inr(total_value)}</code>")
+            
+            if total_invest > 0:
+                pnl = total_value - total_invest
+                pnl_pct = (pnl / total_invest) * 100
+                pnl_emoji = "🟢" if pnl >= 0 else "🔴"
+                sign = "+" if pnl >= 0 else ""
+                lines.append(f"{pnl_emoji} <b>Total P&L:</b>  <code>{sign}\u20b9{format_inr(abs(pnl))} ({sign}{pnl_pct:.2f}%)</code>")
 
             return self._send_message("\n".join(lines))
 
