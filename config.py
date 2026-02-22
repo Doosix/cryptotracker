@@ -4,7 +4,7 @@ Configuration for Crypto Price Tracker
 import os
 from dotenv import load_dotenv
 
-load_dotenv()
+load_dotenv(override=True)
 
 # ─── Google Sheets ────────────────────────────────────────────
 CREDENTIALS_FILE = os.getenv("GOOGLE_SHEETS_CREDENTIALS_FILE", "credentials.json")
