@@ -57,20 +57,27 @@ def main():
     while True:
         now = get_ist_now()
         current_key = (now.date(), now.hour, now.minute)
+        
+        is_scheduled_run = False
+        
+        # Check if set to HOURLY
+        if len(config.SCHEDULE_TIMES) == 1 and config.SCHEDULE_TIMES[0] == (-1, -1):
+            if now.minute == 0 and current_key not in last_runs:
+                is_scheduled_run = True
+        else:
+            # Check if current time matches any specific schedule time
+            for sched_hour, sched_minute in config.SCHEDULE_TIMES:
+                if now.hour == sched_hour and now.minute == sched_minute and current_key not in last_runs:
+                    is_scheduled_run = True
+                    break
 
-        # Check if current time matches any schedule time
-        for sched_hour, sched_minute in config.SCHEDULE_TIMES:
-            if (
-                now.hour == sched_hour
-                and now.minute == sched_minute
-                and current_key not in last_runs
-            ):
-                logger.info(f"Scheduled run at {now.strftime('%I:%M %p IST')}")
-                run_once()
-                last_runs.add(current_key)
+        if is_scheduled_run:
+            logger.info(f"Scheduled run at {now.strftime('%I:%M %p IST')}")
+            run_once()
+            last_runs.add(current_key)
 
-                # Clean old entries (keep only today's)
-                last_runs = {k for k in last_runs if k[0] == now.date()}
+            # Clean old entries (keep only today's)
+            last_runs = {k for k in last_runs if k[0] == now.date()}
 
         # Sleep for 30 seconds
         time.sleep(30)

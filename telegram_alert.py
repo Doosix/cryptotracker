@@ -275,83 +275,86 @@ class TelegramAlert:
 
         return self._send_message(message)
 
-    def send_weekly_summary(self, coins_data: list, date_str: str) -> bool:
-        """Send weekly summary on Sundays with best/worst performers."""
+    def send_periodic_summary(self, title: str, coins_data: list, date_str: str) -> bool:
+        """Send a specialized summary (Weekly, Monthly, Quarterly, Biannual)."""
         if not coins_data:
             return False
 
-        # Sort by 7-day change
-        sorted_coins = sorted(coins_data, key=lambda c: c.get("change_7d", 0), reverse=True)
+        # Sort by 30-day change for monthly+ reports, otherwise 7-day
+        sort_key = "change_30d" if "Month" in title else "change_7d"
+        sorted_coins = sorted(coins_data, key=lambda c: c.get(sort_key, 0), reverse=True)
 
         lines = [
-            f"\U0001f4ca <b>Weekly Summary</b>",
-            f"\U0001f4c5 Week ending {date_str}",
+            f"\U0001f4ca <b>{title} Market Report</b>",
+            f"\U0001f4c5 {date_str}",
             f"\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500",
             "",
-            "\U0001f3c6 <b>This Week's Performance:</b>",
+            f"\U0001f3c6 <b>Top Performers ({sort_key.replace('change_', '')}):</b>",
             "",
         ]
 
         for i, coin in enumerate(sorted_coins):
-            change_7d = coin.get("change_7d", 0)
+            change = coin.get(sort_key, 0)
             medal = ["\U0001f947", "\U0001f948", "\U0001f949"]  # gold, silver, bronze
             prefix = medal[i] if i < 3 else f"  {i+1}."
 
             lines.append(
                 f"{prefix} <b>{coin['symbol']}</b>: "
                 f"\u20b9{format_inr(coin['price_inr'])} "
-                f"({change_7d:+.2f}% this week)"
+                f"({change:+.2f}%)"
             )
 
-        # Portfolio value
+        # Portfolio value & P&L
         if config.HOLDINGS:
-            total = sum(
-                config.HOLDINGS.get(c["symbol"], 0) * c["price_inr"]
-                for c in coins_data
-            )
-            if total > 0:
+            total_value = 0
+            total_invest = 0
+            for c in coins_data:
+                qty = config.HOLDINGS.get(c["symbol"], 0)
+                if qty > 0:
+                    total_value += qty * c["price_inr"]
+                    buy_price = config.BUY_PRICES.get(c["symbol"], 0)
+                    if buy_price > 0:
+                        total_invest += qty * buy_price
+
+            if total_value > 0:
                 lines.extend([
                     "",
                     f"\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500",
-                    f"\U0001f4bc <b>Portfolio Value:</b>  <code>\u20b9{format_inr(total)}</code>",
+                    f"\U0001f4bc <b>Portfolio Value:</b>  <code>\u20b9{format_inr(total_value)}</code>",
                 ])
+                if total_invest > 0:
+                    pnl = total_value - total_invest
+                    pnl_pct = (pnl / total_invest) * 100
+                    pnl_emoji = "🟢" if pnl >= 0 else "🔴"
+                    sign = "+" if pnl >= 0 else ""
+                    lines.append(f"{pnl_emoji} <b>Total P&L:</b>  <code>{sign}\u20b9{format_inr(abs(pnl))} ({sign}{pnl_pct:.2f}%)</code>")
 
         return self._send_message("\n".join(lines))
 
     def check_and_send_alerts(self, coins_data: list, date_str: str, time_str: str,
-                               fng: dict = None, is_sunday: bool = False) -> dict:
+                               fng: dict = None, is_daily: bool = False,
+                               is_weekly: bool = False, is_monthly: bool = False,
+                               is_quarterly: bool = False, is_biannual: bool = False) -> dict:
         """
-        Send individual messages for each coin, one by one.
-        Also checks thresholds, price targets, and sends portfolio summary.
+        Processes alerts and specific periodic reports.
         """
         results = {
             "coin_updates": [],
             "price_alerts": [],
             "portfolio_sent": False,
-            "weekly_sent": False,
+            "reports_sent": [],
             "enabled": self.enabled,
         }
 
         if not self.enabled:
             return results
 
-        # Send individual message for each coin
+        # 1. Always check threshold alerts and target prices regardless of schedule
         for i, coin in enumerate(coins_data):
-            if i > 0:
-                time.sleep(1)
-
-            # Only include Fear & Greed for the first coin
-            coin_fng = fng if i == 0 else None
-
-            sent = self.send_single_coin_update(coin, date_str, time_str, fng=coin_fng)
-            results["coin_updates"].append({"coin": coin["symbol"], "sent": sent})
-
-            status = "[green]>[/green] Sent" if sent else "[red]x[/red] Failed"
-            console.print(f"  {status}: {coin['name']} ({coin['symbol']})")
-
             # Check threshold alerts
             change = coin["change_24h"]
             if change <= config.ALERT_DROP_THRESHOLD:
+                # Need to prevent duplicate spam, but for now we just send
                 time.sleep(0.5)
                 alert_sent = self.send_price_alert(coin, "drop")
                 results["price_alerts"].append({"coin": coin["symbol"], "type": "drop", "sent": alert_sent})
@@ -365,18 +368,45 @@ class TelegramAlert:
             if coin["symbol"] in config.PRICE_TARGETS:
                 self.send_price_target_alert(coin)
 
-        # Send portfolio summary
-        if config.HOLDINGS:
-            time.sleep(1)
-            results["portfolio_sent"] = self.send_portfolio_summary(coins_data, date_str, time_str)
-            if results["portfolio_sent"]:
-                console.print("  [green]>[/green] Sent: Portfolio Summary")
+        # 2. Daily updates (To prevent 9 coin spam every hour, ONLY send individual coin cards and portfolio once a day)
+        if is_daily:
+            console.print("\n[cyan]Sending Daily Full Snapshot...[/cyan]")
+            for i, coin in enumerate(coins_data):
+                if i > 0: time.sleep(1)
+                coin_fng = fng if i == 0 else None
+                sent = self.send_single_coin_update(coin, date_str, time_str, fng=coin_fng)
+                results["coin_updates"].append({"coin": coin["symbol"], "sent": sent})
+                status = "[green]>[/green] Sent" if sent else "[red]x[/red] Failed"
+                console.print(f"  {status}: {coin['name']} ({coin['symbol']})")
 
-        # Send weekly summary on Sundays
-        if is_sunday:
+            # Daily portfolio
+            if config.HOLDINGS:
+                time.sleep(1)
+                results["portfolio_sent"] = self.send_portfolio_summary(coins_data, date_str, time_str)
+
+        # 3. Specialized Periodic Reports
+        if is_weekly:
             time.sleep(1)
-            results["weekly_sent"] = self.send_weekly_summary(coins_data, date_str)
-            if results["weekly_sent"]:
-                console.print("  [green]>[/green] Sent: Weekly Summary")
+            if self.send_periodic_summary("Weekly", coins_data, date_str):
+                results["reports_sent"].append("Weekly")
+                console.print("  [green]>[/green] Sent: Weekly Report")
+                
+        if is_monthly:
+            time.sleep(1)
+            if self.send_periodic_summary("Monthly", coins_data, date_str):
+                results["reports_sent"].append("Monthly")
+                console.print("  [green]>[/green] Sent: Monthly Report")
+
+        if is_quarterly:
+            time.sleep(1)
+            if self.send_periodic_summary("3-Month (Quarterly)", coins_data, date_str):
+                results["reports_sent"].append("Quarterly")
+                console.print("  [green]>[/green] Sent: 3-Month Report")
+
+        if is_biannual:
+            time.sleep(1)
+            if self.send_periodic_summary("6-Month (Biannual)", coins_data, date_str):
+                results["reports_sent"].append("Biannual")
+                console.print("  [green]>[/green] Sent: 6-Month Report")
 
         return results

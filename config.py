@@ -73,17 +73,20 @@ if PRICE_TARGETS_RAW:
                 pass
 
 # ─── Schedule Times ──────────────────────────────────────────
-# Comma-separated HH:MM times in IST (e.g., 09:00,21:00)
+# Comma-separated HH:MM times in IST (e.g., 09:00,21:00) or 'HOURLY'
 SCHEDULE_TIMES_RAW = os.getenv("SCHEDULE_TIMES", "09:00")
 SCHEDULE_TIMES = []
-for t in SCHEDULE_TIMES_RAW.split(","):
-    t = t.strip()
-    if ":" in t:
-        try:
-            h, m = t.split(":")
-            SCHEDULE_TIMES.append((int(h), int(m)))
-        except ValueError:
-            pass
+if SCHEDULE_TIMES_RAW.strip().upper() == "HOURLY":
+    SCHEDULE_TIMES = [(-1, -1)]
+else:
+    for t in SCHEDULE_TIMES_RAW.split(","):
+        t = t.strip()
+        if ":" in t:
+            try:
+                h, m = t.split(":")
+                SCHEDULE_TIMES.append((int(h), int(m)))
+            except ValueError:
+                pass
 if not SCHEDULE_TIMES:
     SCHEDULE_TIMES = [(9, 0)]
 

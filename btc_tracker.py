@@ -179,7 +179,16 @@ def run_tracker():
     """Main tracker function - fetch all coin prices and save."""
     display_banner()
     now = get_ist_now()
-    is_sunday = now.weekday() == 6  # 6 = Sunday
+    
+    # Reports trigger at 9 AM IST by default, or immediately if running ad-hoc outside of HOURLY loop
+    is_hourly_mode = (len(config.SCHEDULE_TIMES) == 1 and config.SCHEDULE_TIMES[0] == (-1, -1))
+    is_report_time = now.hour == 9 or not is_hourly_mode
+
+    is_daily = is_report_time
+    is_weekly = is_report_time and now.weekday() == 6  # 6 = Sunday
+    is_monthly = is_report_time and now.day == 1
+    is_quarterly = is_report_time and now.day == 1 and now.month in [1, 4, 7, 10]
+    is_biannual = is_report_time and now.day == 1 and now.month in [1, 7]
 
     # -- Step 1: Fetch Prices --
     coins_list = ", ".join(c.upper() for c in config.COINS)
@@ -239,7 +248,11 @@ def run_tracker():
         date_str=now.strftime("%Y-%m-%d"),
         time_str=now.strftime("%I:%M %p IST"),
         fng=fng,
-        is_sunday=is_sunday,
+        is_daily=is_daily,
+        is_weekly=is_weekly,
+        is_monthly=is_monthly,
+        is_quarterly=is_quarterly,
+        is_biannual=is_biannual,
     )
 
     # -- Step 6: Display Summary --
