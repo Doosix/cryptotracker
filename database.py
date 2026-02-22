@@ -108,7 +108,12 @@ class DBManager:
             """, (symbol.upper(), f"-{hours} hours"))
             
             rows = cursor.fetchall()
-            return [row[0] for row in rows]
+            prices = [row[0] for row in rows]
+            
+            # Chart.js needs at least 2 points to draw a line.
+            if len(prices) == 1:
+                return [prices[0], prices[0]]
+            return prices
         except sqlite3.Error:
             return []
 

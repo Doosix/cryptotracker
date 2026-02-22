@@ -64,7 +64,7 @@ DASHBOARD_HTML = """
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta http-equiv="refresh" content="300">
+    <meta http-equiv="refresh" content="3600">
     <title>Crypto Tracker Dashboard</title>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -262,7 +262,7 @@ DASHBOARD_HTML = """
 <body>
     <div class="header">
         <h1>Crypto Price Tracker</h1>
-        <div class="subtitle">Last updated: {{ last_updated or 'Loading...' }} | Auto-refresh: 5 min</div>
+        <div class="subtitle">Last updated: {{ last_updated or 'Loading...' }} | Auto-refresh: 1 hour</div>
     </div>
 
     {% if fng %}
